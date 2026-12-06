@@ -1,0 +1,14 @@
+# text-kit
+
+> . Part of the WyattAu estate: https://wyattsnotes.wyattau.com
+
+## Crates
+
+- [text-kit](https://docs.rs/text-kit): v?, 
+
+## Docs
+
+- [text-kit site](https://text-kit.wyattau.com/)
+- [Source](https://github.com/WyattAu/text-kit)
+- [Wyatt's Notes hub](https://wyattsnotes.wyattau.com/)
+- [Estate tools](https://tools.wyattau.com/)
