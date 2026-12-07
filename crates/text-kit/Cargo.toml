@@ -7,6 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+keywords = ["text", "escaping", "html", "percent-encoding", "no-std"]
+categories = ["text-processing", "encoding", "no-std"]
 
 [dependencies]
 # zero runtime deps: scanner loops over core, String outputs via alloc
