@@ -1,10 +1,10 @@
 # text-kit
 
-> . Part of the WyattAu estate: https://wyattsnotes.wyattau.com
+> Total text primitives: HTML/XML escaping, percent encoding, ASCII slugs, boundary-safe truncation. Part of the WyattAu estate: https://wyattsnotes.wyattau.com
 
 ## Crates
 
-- [text-kit](https://docs.rs/text-kit): v?, 
+- [text-kit](https://docs.rs/text-kit): v0.1.1, Total text primitives: HTML/XML escaping, percent encoding, ASCII slugs, boundary-safe truncation
 
 ## Docs
 
