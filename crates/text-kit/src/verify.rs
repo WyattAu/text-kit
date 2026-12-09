@@ -13,23 +13,31 @@
 //! formulations are preserved in REQUIREMENTS.md for whoever revisits
 //! with a string-capable engine.
 //!
-//! What IS claimed here: the byte-level decision tables, loop-free
-//! integer harnesses over the FULL `u8` domain (exhaustive, not
-//! sampled):
-//! - P1: `hex_val` is exactly the case-insensitive ASCII hex table.
-//! - P2: `hex_digit` is exactly the uppercase nibble table (with the
-//!   documented `?` fallback for non-nibbles).
-//! - P3: the decode arithmetic `high * 16 + low` cannot overflow in
-//!   checked form for any hex digit pair.
-//! - P4: `is_unreserved` is exactly the RFC 3986 unreserved set.
+//! What IS claimed here:
+//! - P1-P4: the byte-level decision tables, loop-free integer harnesses
+//!   over the FULL `u8` domain (exhaustive, not sampled):
+//!   - P1: `hex_val` is exactly the case-insensitive ASCII hex table.
+//!   - P2: `hex_digit` is exactly the uppercase nibble table (with the
+//!     documented `?` fallback for non-nibbles).
+//!   - P3: the decode arithmetic `high * 16 + low` cannot overflow in
+//!     checked form for any hex digit pair.
+//!   - P4: `is_unreserved` is exactly the RFC 3986 unreserved set.
+//! - P5/P6: `truncate_bytes` totality and byte-budget safety, the first
+//!   String-machinery harnesses to converge here: P5 fixes a short
+//!   concrete input and leaves the budget symbolic; P6 fixes the length
+//!   (a 4-byte array validated by `from_utf8`) and leaves the content and
+//!   budget symbolic. Both converge because the input LENGTH stays
+//!   concrete - only the budget arithmetic and the within-length content
+//!   are symbolic - which is exactly what the retired formulations above
+//!   lacked (symbolic lengths unroll every scan loop).
 //!
-//! The String-content laws (escape/unescape round-trip, truncate budget
-//! and boundary safety, percent round-trip, slug idempotence) are NOT
-//! claimed at this tier; they are carried by the proptest tier
-//! (`tests/props.rs`, arbitrary Unicode sampling) and pinned concretely
-//! against the replaced originals in `tests/edges.rs`. Verified with
-//! cargo-kani 0.67.0; rerun via `cargo kani --all-features` from the
-//! crate directory.
+//! The remaining String-content laws (escape/unescape round-trip,
+//! truncate_ellipsis budget and boundary safety, percent round-trip, slug
+//! idempotence) are NOT claimed at this tier; they are carried by the
+//! proptest tier (`tests/props.rs`, arbitrary Unicode sampling) and
+//! pinned concretely against the replaced originals in `tests/edges.rs`.
+//! Verified with cargo-kani 0.67.0; rerun via `cargo kani --all-features`
+//! from the crate directory.
 
 #![allow(dead_code)]
 
@@ -112,4 +120,41 @@ fn is_unreserved_is_the_rfc3986_set() {
         expected,
         "classification must be exact"
     );
+}
+
+/// P5: `truncate_bytes` is total and within budget: on a short concrete
+/// input with a symbolic byte budget it never panics (kani's default
+/// check), and the result is either the passthrough (input fits) or at
+/// most `max` bytes.
+#[kani::proof]
+#[kani::unwind(8)]
+fn truncate_bytes_is_total_within_budget() {
+    let max: usize = kani::any();
+    kani::assume(max <= 32);
+    let input = "aé→🦞";
+    let out = crate::truncate::truncate_bytes(input, max, "…");
+    assert!(
+        out.len() <= max || out.len() == input.len(),
+        "truncated output must respect the byte budget"
+    );
+}
+
+/// P6: `truncate_bytes` is total on arbitrary symbolic UTF-8 content: for
+/// a 4-byte symbolic array (validated by `from_utf8` before use) and a
+/// symbolic budget, it never panics and either passes the input through
+/// or respects the byte budget. The content is symbolic but the length is
+/// concrete, which is what keeps this tractable for CBMC.
+#[kani::proof]
+#[kani::unwind(8)]
+fn truncate_bytes_on_symbolic_bytes_is_total() {
+    let bytes: [u8; 4] = kani::any();
+    let max: usize = kani::any();
+    kani::assume(max <= 16);
+    if let Ok(s) = core::str::from_utf8(&bytes) {
+        let out = crate::truncate::truncate_bytes(s, max, "…");
+        assert!(
+            out.len() <= max || out.len() == s.len(),
+            "truncated output must respect the byte budget"
+        );
+    }
 }

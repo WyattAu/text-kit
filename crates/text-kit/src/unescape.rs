@@ -61,6 +61,71 @@ pub fn unescape_html(input: &str) -> Option<String> {
     Some(out)
 }
 
+/// Lossy entity decoding: like [`unescape_html`], but an unrecognized
+/// reference is kept as literal text instead of failing the whole call.
+///
+/// The exact policy: a reference is `&` followed by a body. The body scan
+/// stops at `;` (the terminator, consumed), or at `&`, whitespace, or end
+/// of input (not consumed - they stay ordinary text). If the body decodes
+/// (one of the five named entities, or a decimal/hex numeric reference to
+/// a Unicode scalar) it is replaced by the decoded char. Otherwise the
+/// literal text is preserved verbatim: `&body;` when terminated, `&body`
+/// when not. Unknown named entities (`&copy;`), malformed numeric
+/// references (`&#;`, `&#xZZ;`), non-scalar values (`&#xD800;`) and
+/// unterminated references (`&amp`) all fall into that last case.
+///
+/// This is the wrapper every lossy decode site wrote by hand as
+/// `unescape_html(s).unwrap_or_else(|| s.to_string())`, except that one
+/// bad reference no longer discards the good decodes around it.
+///
+/// ```
+/// use text_kit::unescape_html_lossy;
+///
+/// assert_eq!(unescape_html_lossy("a &amp; b"), "a & b");
+/// assert_eq!(unescape_html_lossy("&copy; 2026"), "&copy; 2026");
+/// assert_eq!(unescape_html_lossy("a &amp; &copy; b"), "a & &copy; b");
+/// assert_eq!(unescape_html_lossy("&#xD800;"), "&#xD800;");
+/// assert_eq!(unescape_html_lossy("bare & amp"), "bare & amp");
+/// ```
+#[must_use]
+pub fn unescape_html_lossy(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '&' {
+            out.push(c);
+            continue;
+        }
+        // Collect the reference body without consuming the char that
+        // ends the scan (`&`, whitespace, or `;`).
+        let mut body = String::new();
+        let mut terminated = false;
+        while let Some(&nc) = chars.peek() {
+            if nc == ';' {
+                chars.next();
+                terminated = true;
+                break;
+            }
+            if nc == '&' || nc.is_whitespace() {
+                break;
+            }
+            body.push(nc);
+            chars.next();
+        }
+        match decode_reference(&body) {
+            Some(decoded) if terminated => out.push(decoded),
+            _ => {
+                out.push('&');
+                out.push_str(&body);
+                if terminated {
+                    out.push(';');
+                }
+            }
+        }
+    }
+    out
+}
+
 /// One `&...;` body to its char, or `None` if unknown/malformed.
 fn decode_reference(body: &str) -> Option<char> {
     if let Some(rest) = body.strip_prefix('#') {
@@ -84,7 +149,7 @@ fn decode_reference(body: &str) -> Option<char> {
 
 #[cfg(test)]
 mod tests {
-    use super::unescape_html;
+    use super::{unescape_html, unescape_html_lossy};
     use alloc::string::{String, ToString};
 
     #[test]
@@ -115,5 +180,30 @@ mod tests {
         assert_eq!(unescape_html("&#1114112;"), None); // above U+10FFFF
         assert_eq!(unescape_html("&#xD800;"), None); // surrogate half
         assert_eq!(unescape_html(""), Some(String::new()));
+    }
+
+    #[test]
+    fn lossy_decodes_what_it_knows_and_keeps_the_rest() {
+        assert_eq!(unescape_html_lossy("a &amp; b"), "a & b".to_string());
+        assert_eq!(
+            unescape_html_lossy("&lt;&gt;&quot;&#39;&apos;"),
+            "<>\"''".to_string()
+        );
+        assert_eq!(unescape_html_lossy("&#65;&#x42;"), "AB".to_string());
+        // Unknown named entity: literal, but neighbors still decode.
+        assert_eq!(
+            unescape_html_lossy("a &amp; &copy; b"),
+            "a & &copy; b".to_string()
+        );
+        // Malformed / non-scalar numeric references: literal.
+        assert_eq!(unescape_html_lossy("&#xZZ;"), "&#xZZ;".to_string());
+        assert_eq!(unescape_html_lossy("&#xD800;"), "&#xD800;".to_string());
+        assert_eq!(unescape_html_lossy("&#;"), "&#;".to_string());
+        // Unterminated and bare-ampersand forms: literal.
+        assert_eq!(unescape_html_lossy("&amp"), "&amp".to_string());
+        assert_eq!(unescape_html_lossy("bare & amp"), "bare & amp".to_string());
+        assert_eq!(unescape_html_lossy("trailing &"), "trailing &".to_string());
+        assert_eq!(unescape_html_lossy("&&amp;"), "&&".to_string());
+        assert_eq!(unescape_html_lossy(""), String::new());
     }
 }

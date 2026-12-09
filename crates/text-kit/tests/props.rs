@@ -9,8 +9,8 @@
 
 use proptest::prelude::*;
 use text_kit::{
-    escape_html, percent_decode, percent_encode, slugify, truncate_chars, truncate_ellipsis,
-    unescape_html,
+    escape_html, percent_decode, percent_encode, slugify, slugify_unicode, truncate_bytes,
+    truncate_chars, truncate_ellipsis, unescape_html, unescape_html_lossy,
 };
 
 /// One printable ASCII char, `%` excluded: legal `percent_encode` safe
@@ -22,6 +22,11 @@ fn safe_char() -> impl Strategy<Value = char> {
 
 fn any_safe_set() -> impl Strategy<Value = String> {
     proptest::collection::vec(safe_char(), 0..8).prop_map(|chars| chars.into_iter().collect())
+}
+
+/// One ASCII char (0x00..=0x7F), for the ASCII-agreement law.
+fn ascii_char() -> impl Strategy<Value = char> {
+    proptest::char::range('\u{0}', '\u{7f}')
 }
 
 proptest! {
@@ -55,6 +60,77 @@ proptest! {
     #[test]
     fn slug_idempotent(s in ".*") {
         prop_assert_eq!(slugify(&slugify(&s)), slugify(&s));
+    }
+
+    /// LAW slug-unicode-idempotence: the Unicode slug is a projection.
+    #[test]
+    fn slug_unicode_idempotent(s in ".*") {
+        let once = slugify_unicode(&s);
+        prop_assert_eq!(slugify_unicode(&once), once);
+    }
+
+    /// LAW slug-unicode-shape: only alphanumerics and `-`, no leading,
+    /// trailing, or doubled `-`, and already lowercase.
+    #[test]
+    fn slug_unicode_shape(s in ".*") {
+        let slug = slugify_unicode(&s);
+        for c in slug.chars() {
+            prop_assert!(c.is_alphanumeric() || c == '-', "bad char {:?} in {:?}", c, slug);
+        }
+        prop_assert!(!slug.starts_with('-'));
+        prop_assert!(!slug.ends_with('-'));
+        prop_assert!(!slug.contains("--"));
+        prop_assert_eq!(slug.to_lowercase(), slug);
+    }
+
+    /// LAW slug-unicode-ascii-agreement: on ASCII input the Unicode slug
+    /// is exactly the byte-stable ASCII fold.
+    #[test]
+    fn slug_unicode_agrees_with_ascii_on_ascii(s in proptest::collection::vec(ascii_char(), 0..32)) {
+        let s: String = s.into_iter().collect();
+        prop_assert_eq!(slugify_unicode(&s), slugify(&s));
+    }
+
+    /// LAW truncate-bytes-budget: never panics on arbitrary unicode, the
+    /// result (ellipsis included) is at most `max_bytes`, and input that
+    /// already fits passes through unchanged.
+    #[test]
+    fn truncate_bytes_is_total_within_budget(s in ".*", max in 0usize..24, ellipsis in ".*") {
+        let out = truncate_bytes(&s, max, &ellipsis);
+        prop_assert!(out.len() <= max, "out {:?} exceeds {} bytes", out, max);
+        if s.len() <= max {
+            prop_assert_eq!(out, s);
+        }
+    }
+
+    /// LAW truncate-bytes-decomposition: when truncation happens the
+    /// result is an input prefix followed by an ellipsis prefix.
+    #[test]
+    fn truncate_bytes_decomposes_as_prefixes(s in ".*", max in 0usize..24, ellipsis in ".*") {
+        let out = truncate_bytes(&s, max, &ellipsis);
+        let decomposed = (0..=ellipsis.chars().count()).any(|n| {
+            let ell: String = ellipsis.chars().take(n).collect();
+            out.strip_suffix(ell.as_str())
+                .is_some_and(|prefix| s.starts_with(prefix))
+        });
+        prop_assert!(decomposed, "out {:?} over input {:?} + ellipsis {:?}", out, s, ellipsis);
+    }
+
+    /// LAW lossy-roundtrip: lossy decoding inverts escaping exactly.
+    #[test]
+    fn lossy_unescape_inverts_escape(s in ".*") {
+        prop_assert_eq!(unescape_html_lossy(&escape_html(&s)), s.clone());
+    }
+
+    /// LAW lossy-agreement: where the strict decoder accepts, the lossy
+    /// one returns the same output; and lossy decoding never grows the
+    /// input (references either decode shorter or pass through as-is).
+    #[test]
+    fn lossy_unescape_agrees_with_strict_and_never_grows(s in ".*") {
+        if let Some(strict) = unescape_html(&s) {
+            prop_assert_eq!(unescape_html_lossy(&s), strict);
+        }
+        prop_assert!(unescape_html_lossy(&s).len() <= s.len());
     }
 
     /// LAW percent-roundtrip: for safe sets without `%`, decode inverts

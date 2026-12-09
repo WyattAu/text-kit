@@ -7,8 +7,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use text_kit::{
-    escape_html, escape_xml, percent_decode, percent_encode, slugify, truncate_chars,
-    truncate_ellipsis, unescape_html,
+    escape_html, escape_xml, percent_decode, percent_encode, slugify, slugify_unicode,
+    truncate_bytes, truncate_chars, truncate_ellipsis, unescape_html, unescape_html_lossy,
 };
 
 /// docs-pipeline `embeds.rs` `html_escape` (4 entities, `&` first) on
@@ -86,6 +86,65 @@ fn ports_slug_semantics() {
     assert_eq!(slugify("--deep--dive--"), "deep-dive");
     assert_eq!(slugify("ABC def 123"), "abc-def-123");
     assert_eq!(slugify("!!!"), "");
+}
+
+/// docs-core `render.rs` heading-anchor slug (the migration it kept local
+/// for URL stability): Unicode letters survive, non-alnum folds to `-`,
+/// runs collapse, trim. The `"heading"` fallback for empty text is a
+/// call-site default and stays there.
+#[test]
+fn ports_docs_core_unicode_slug() {
+    assert_eq!(slugify_unicode("Getting started"), "getting-started");
+    assert_eq!(slugify_unicode("Configure"), "configure");
+    assert_eq!(slugify_unicode("Émigré"), "émigré");
+    assert_eq!(slugify_unicode("Héllo, Wörld!"), "héllo-wörld");
+    assert_eq!(slugify_unicode("--deep--dive--"), "deep-dive");
+    assert_eq!(slugify_unicode(""), "");
+    // The ASCII flavor is untouched: non-ASCII still folds to `-`.
+    assert_eq!(slugify("Héllo, Wörld!"), "h-llo-w-rld");
+}
+
+/// audiobook-core `sidecar.rs` / audiobook-conformance `truncate` cases,
+/// ported to the byte-budget contract: ASCII that fits passes through,
+/// multibyte text keeps whole chars, and the ellipsis counts against the
+/// budget (the old wrapper appended it on top of a byte walk).
+#[test]
+fn ports_audiobook_byte_truncate() {
+    assert_eq!(truncate_bytes("abc", 10, "…"), "abc");
+    let s = "é".repeat(50);
+    let t = truncate_bytes(&s, 5, "…");
+    assert!(t.ends_with('…'));
+    assert!(t.len() <= 5);
+    assert_eq!(t, "é…"); // 2 + 3 bytes
+                         // The old byte walk's failure class: a multibyte char straddling the
+                         // budget must be dropped whole, never split.
+    assert_eq!(truncate_bytes("🦞🦞", 5, "…"), "…");
+    assert_eq!(truncate_bytes("aé→🦞b", 4, ""), "aé");
+}
+
+/// docs-pipeline `syntax.rs` `html_decode`: strict decode with the old
+/// `unwrap_or_else` fallback. On real inputs (pulldown-cmark-escaped
+/// code HTML) every reference is known, so lossy == strict; on junk the
+/// old wrapper returned the WHOLE string unchanged, while the lossy
+/// decoder keeps only the unknown reference literal and still decodes
+/// the known entities around it.
+#[test]
+fn ports_docs_pipeline_lossy_decode() {
+    let known = "&lt;code&gt; &amp; &quot;x&quot;";
+    assert_eq!(unescape_html_lossy(known), "<code> & \"x\"");
+    assert_eq!(
+        unescape_html_lossy(known),
+        unescape_html(known).unwrap_or_else(|| known.to_string())
+    );
+    // The old fallback vs the lossy policy, side by side.
+    assert_eq!(unescape_html("&copy; &amp;"), None);
+    assert_eq!(
+        unescape_html("&copy; &amp;").unwrap_or_else(|| "&copy; &amp;".to_string()),
+        "&copy; &amp;"
+    );
+    assert_eq!(unescape_html_lossy("&copy; &amp;"), "&copy; &");
+    assert_eq!(unescape_html_lossy("&#xZZ;"), "&#xZZ;");
+    assert_eq!(unescape_html_lossy("&amp"), "&amp");
 }
 
 /// The escape pair the kit publishes: HTML apostrophe flavor vs the XML

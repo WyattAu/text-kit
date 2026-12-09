@@ -1,6 +1,6 @@
 [package]
 name = "text-kit"
-description = "Total text primitives: HTML/XML escaping, percent encoding, ASCII slugs, boundary-safe truncation"
+description = "Total text primitives: HTML/XML escaping, percent encoding, slugging, boundary-safe truncation"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -27,4 +27,4 @@ tier = "L0" # zero estate deps: leaf position, per the A0 survey
 hot-path = "no panics, no unsafe, no_std + alloc (outputs are String), no runtime deps"
 totality = "truncate_* consume through chars()/char_indices() and never byte-slice; percent_decode and unescape_html return Option instead of panicking"
 escape-policy = "escape_html uses &#39; for the apostrophe (HTML canonical); escape_xml uses &apos; (XML predefined); unescape_html accepts both plus &#xHH;"
-strictness = "unescape_html and percent_decode are strict: unknown/malformed input is None, never lossy passthrough"
+strictness = "unescape_html and percent_decode are strict: unknown/malformed input is None, never lossy passthrough; unescape_html_lossy is the documented passthrough variant (known entities decode, unknown/malformed references keep literal text)"

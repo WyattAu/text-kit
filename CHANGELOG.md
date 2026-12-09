@@ -2,6 +2,21 @@
 
 All notable changes to text-kit. Format: Keep a Changelog; versioning: semver.
 
+## [0.2.0] - 2026-12-09
+
+### Added
+
+- `slugify_unicode`: Unicode-preserving slug fold (docs-core heading-anchor flavor): full Unicode lowercase, `char::is_alphanumeric` kept, everything else to `-`, collapse, trim. The ASCII `slugify` is unchanged and byte-identical; the two agree on ASCII input.
+- `truncate_bytes`: byte-budgeted truncation, boundary-safe by construction; the result including the ellipsis is at most `max_bytes` and never splits a UTF-8 sequence.
+- `unescape_html_lossy`: lossy entity decoding for the decode sites that wrapped strict `unescape_html` in `unwrap_or_else` - known entities decode, unknown named and malformed numeric references keep their literal text (exact policy documented on the function).
+- Evidence for all three: proptest laws (idempotence + shape for the Unicode slug, budget + prefix decomposition for byte truncation, escape-roundtrip + strict agreement + non-growth for lossy decoding), compat pins for the docs-core / audiobook / docs-pipeline migration semantics, and a kani verdict (or the recorded CBMC wall) in `crates/text-kit/REQUIREMENTS.md`.
+
+## [0.1.1] - 2026-12-07
+
+### Changed
+
+- crates.io metadata and crate README (no API change).
+
 ## [0.1.0] - 2026-12-05
 
 ### Added
