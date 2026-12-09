@@ -3,7 +3,9 @@
 // the group macro generates undocumented pub items; bench target only
 #![allow(missing_docs)]
 
-use iai_callgrind::{black_box, library_benchmark, library_benchmark_group, main};
+use std::hint::black_box;
+
+use iai_callgrind::{library_benchmark, library_benchmark_group, main};
 use text_kit::{escape_html, percent_encode, slugify, truncate_ellipsis};
 
 /// Mixed markup in the shape the docs stack feeds the escaper.
