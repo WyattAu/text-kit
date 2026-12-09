@@ -51,20 +51,41 @@ pub fn slugify(input: &str) -> String {
     out
 }
 
+/// Combining marks `slugify_unicode` attaches to the preceding kept char.
+///
+/// This is the Combining Diacritical Marks block only. A zero-dependency
+/// `no_std` leaf ships no Unicode tables, so a general Mn/Mc/Me category
+/// test is out of scope: the range is a documented approximation, not full
+/// combining-mark coverage. Extending it means adding ranges here.
+///
+/// Applied after the alphanumeric check: a few chars in this block
+/// (U+0345, U+0363-U+036F) carry Unicode's Alphabetic property and are
+/// therefore alphanumeric - kept as word chars, exactly as the std
+/// predicate classifies them. Everything else in the range attaches.
+fn is_combining_mark(c: char) -> bool {
+    ('\u{0300}'..='\u{036F}').contains(&c)
+}
+
 /// Fold a string into a Unicode-preserving slug: characters are
 /// lowercased with the full Unicode mapping, Unicode alphanumerics
-/// (letters and digits, [`char::is_alphanumeric`]) are kept, everything
-/// else becomes `-`, runs of `-` collapse to one, and leading/trailing
-/// `-` are trimmed.
+/// (letters and digits, [`char::is_alphanumeric`]) are kept, combining
+/// marks in the Combining Diacritical Marks block (U+0300-U+036F)
+/// attach to the preceding kept character, everything else becomes `-`,
+/// runs of `-` collapse to one, and leading/trailing `-` are trimmed.
 ///
 /// This is the docs-core heading-anchor flavor: non-ASCII letters
 /// survive (`É` becomes `é`, not `-`) because anchor ids feed URLs and
-/// existing links must stay stable. The ASCII [`slugify`] is unchanged
+/// existing links must stay stable. Lowercasing can expand one char into
+/// several (`İ` becomes `i` + U+0307 combining dot above); the mark
+/// attaches to the `i`, so `İstanbul` folds to `i̇stanbul`, never
+/// `i-stanbul`. A combining mark never starts a word (leading marks are
+/// dropped) and never becomes `-`. The ASCII [`slugify`] is unchanged
 /// and stays byte-identical for its consumers; on ASCII input the two
 /// agree exactly.
 ///
-/// The output contains only alphanumeric chars and `-`, with no
-/// leading, trailing, or doubled `-`, and is idempotent:
+/// The output contains only alphanumeric chars, `-`, and combining marks
+/// (each mark directly follows a kept char), with no leading, trailing,
+/// or doubled `-`, and is idempotent:
 /// `slugify_unicode(slugify_unicode(x)) == slugify_unicode(x)`.
 ///
 /// ```
@@ -72,6 +93,7 @@ pub fn slugify(input: &str) -> String {
 ///
 /// assert_eq!(slugify_unicode("Hello, World!"), "hello-world");
 /// assert_eq!(slugify_unicode("Émigré"), "émigré");
+/// assert_eq!(slugify_unicode("İstanbul"), "i̇stanbul");
 /// assert_eq!(slugify_unicode("  --Deep--Dive--  "), "deep-dive");
 /// assert_eq!(slugify_unicode("!!!"), "");
 /// ```
@@ -79,11 +101,16 @@ pub fn slugify(input: &str) -> String {
 pub fn slugify_unicode(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     // Lowercase first, then classify: a lowercase expansion can contain
-    // non-alphanumeric chars (e.g. `İ` -> `i` + combining dot), which fold
-    // like any other separator.
+    // non-alphanumeric chars (e.g. `İ` -> `i` + combining dot above).
     for c in input.chars().flat_map(char::to_lowercase) {
         if c.is_alphanumeric() {
             out.push(c);
+        } else if is_combining_mark(c) {
+            // Attach to the preceding kept char: never start a word,
+            // never become `-`.
+            if !out.is_empty() && !out.ends_with('-') {
+                out.push(c);
+            }
         } else if !out.is_empty() && !out.ends_with('-') {
             out.push('-');
         }
@@ -131,10 +158,23 @@ mod tests {
 
     #[test]
     fn unicode_expansions_fold_cleanly() {
-        // `İ` lowercases to `i` + combining dot: the dot is a separator,
-        // and the result is still a fixed point.
+        // `İ` lowercases to `i` + combining dot: the dot attaches to the
+        // kept `i` (docs-core's anchor corpus keeps `i̇stanbul`), never a
+        // separator, and the result is still a fixed point.
         let once = slugify_unicode("İstanbul");
-        assert_eq!(once, "i-stanbul".to_string());
+        assert_eq!(once, "i\u{307}stanbul".to_string());
         assert_eq!(slugify_unicode(&once), once);
+    }
+
+    #[test]
+    fn combining_marks_attach_but_never_start_or_separate() {
+        // Leading marks are dropped (no leading `-`, no word start).
+        assert_eq!(slugify_unicode("\u{301}\u{307}abc"), "abc".to_string());
+        // A mark after a kept char attaches instead of folding to `-`.
+        assert_eq!(slugify_unicode("e\u{301}"), "e\u{301}".to_string());
+        // A mark after a separator is dropped, not doubled.
+        assert_eq!(slugify_unicode("a \u{301} b"), "a-b".to_string());
+        // Non-alphanumeric marks alone produce nothing.
+        assert_eq!(slugify_unicode("\u{300}\u{301}"), String::new());
     }
 }

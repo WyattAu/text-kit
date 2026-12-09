@@ -29,6 +29,34 @@ fn ascii_char() -> impl Strategy<Value = char> {
     proptest::char::range('\u{0}', '\u{7f}')
 }
 
+/// One combining mark from the Combining Diacritical Marks block: the
+/// range `slugify_unicode` attaches to the preceding kept char.
+fn combining_mark() -> impl Strategy<Value = char> {
+    proptest::char::range('\u{0300}', '\u{036F}')
+}
+
+fn combining_marks() -> impl Strategy<Value = String> {
+    proptest::collection::vec(combining_mark(), 0..8).prop_map(|chars| chars.into_iter().collect())
+}
+
+/// A mark the crate classifies as a mark (not alphanumeric: U+0345 and
+/// U+0363-U+036F are Alphabetic and therefore word chars, like std says).
+fn attaching_mark() -> impl Strategy<Value = char> {
+    combining_mark().prop_filter("alphanumeric marks are word chars", |c| {
+        !c.is_alphanumeric()
+    })
+}
+
+fn attaching_marks() -> impl Strategy<Value = String> {
+    proptest::collection::vec(attaching_mark(), 0..8).prop_map(|chars| chars.into_iter().collect())
+}
+
+/// Mirrors the crate's private `is_combining_mark` (the documented range
+/// check) so the laws can assert on output shape from outside the crate.
+fn is_combining(c: char) -> bool {
+    ('\u{0300}'..='\u{036F}').contains(&c)
+}
+
 proptest! {
     /// LAW escape-roundtrip: strict unescape inverts escape on every input.
     #[test]
@@ -69,18 +97,50 @@ proptest! {
         prop_assert_eq!(slugify_unicode(&once), once);
     }
 
-    /// LAW slug-unicode-shape: only alphanumerics and `-`, no leading,
-    /// trailing, or doubled `-`, and already lowercase.
+    /// LAW slug-unicode-shape: only alphanumerics, `-`, and combining
+    /// marks; no leading, trailing, or doubled `-`; marks never start a
+    /// word; already lowercase.
     #[test]
     fn slug_unicode_shape(s in ".*") {
         let slug = slugify_unicode(&s);
+        let mut prev: Option<char> = None;
         for c in slug.chars() {
-            prop_assert!(c.is_alphanumeric() || c == '-', "bad char {:?} in {:?}", c, slug);
+            prop_assert!(
+                c.is_alphanumeric() || c == '-' || is_combining(c),
+                "bad char {:?} in {:?}",
+                c,
+                slug
+            );
+            if is_combining(c) && !c.is_alphanumeric() {
+                prop_assert!(
+                    prev.is_some_and(|p| p != '-'),
+                    "combining mark starts a word in {:?}",
+                    slug
+                );
+            }
+            prev = Some(c);
         }
         prop_assert!(!slug.starts_with('-'));
         prop_assert!(!slug.ends_with('-'));
         prop_assert!(!slug.contains("--"));
         prop_assert_eq!(slug.to_lowercase(), slug);
+    }
+
+    /// LAW slug-unicode-leading-marks: leading combining marks are
+    /// dropped - they never start a word and never produce a leading `-`.
+    /// (Alphanumeric marks are excluded: they are word chars by std.)
+    #[test]
+    fn slug_unicode_leading_marks_dropped(s in ".*", marks in attaching_marks()) {
+        let prefixed = format!("{marks}{s}");
+        prop_assert_eq!(slugify_unicode(&prefixed), slugify_unicode(&s));
+    }
+
+    /// LAW slug-unicode-marks-attach: a combining mark between kept chars
+    /// attaches to the preceding one instead of becoming `-`.
+    #[test]
+    fn slug_unicode_marks_never_separate(marks in combining_marks()) {
+        let s = format!("a{marks}b");
+        prop_assert_eq!(slugify_unicode(&s), s.clone());
     }
 
     /// LAW slug-unicode-ascii-agreement: on ASCII input the Unicode slug

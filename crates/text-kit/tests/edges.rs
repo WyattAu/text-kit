@@ -90,8 +90,9 @@ fn ports_slug_semantics() {
 
 /// docs-core `render.rs` heading-anchor slug (the migration it kept local
 /// for URL stability): Unicode letters survive, non-alnum folds to `-`,
-/// runs collapse, trim. The `"heading"` fallback for empty text is a
-/// call-site default and stays there.
+/// combining marks attach to the preceding kept char, runs collapse,
+/// trim. The `"heading"` fallback for empty text is a call-site default
+/// and stays there.
 #[test]
 fn ports_docs_core_unicode_slug() {
     assert_eq!(slugify_unicode("Getting started"), "getting-started");
@@ -100,6 +101,9 @@ fn ports_docs_core_unicode_slug() {
     assert_eq!(slugify_unicode("Héllo, Wörld!"), "héllo-wörld");
     assert_eq!(slugify_unicode("--deep--dive--"), "deep-dive");
     assert_eq!(slugify_unicode(""), "");
+    // The differential case: `İ` lowercases to `i` + combining dot above,
+    // which docs-core keeps inside the word.
+    assert_eq!(slugify_unicode("İstanbul"), "i\u{307}stanbul");
     // The ASCII flavor is untouched: non-ASCII still folds to `-`.
     assert_eq!(slugify("Héllo, Wörld!"), "h-llo-w-rld");
 }

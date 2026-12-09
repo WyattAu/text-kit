@@ -20,7 +20,9 @@ why most of them live here and not in the model-checking tier).
 | truncate-bytes-decomposition | when truncation happens, the result is an input prefix followed by an ellipsis prefix |
 | slug-idempotence | `slugify(slugify(x)) == slugify(x)` |
 | slug-unicode-idempotence | `slugify_unicode(slugify_unicode(x)) == slugify_unicode(x)` |
-| slug-unicode-shape | output is alphanumeric-or-`-` only, no leading/trailing/doubled `-`, already lowercase |
+| slug-unicode-shape | output is alphanumeric, `-`, or combining-mark only; no leading/trailing/doubled `-`; a non-alphanumeric mark never starts a word; already lowercase |
+| slug-unicode-leading-marks | leading non-alphanumeric combining marks are dropped (never start a word, never a leading `-`) |
+| slug-unicode-marks-attach | a combining mark between kept chars attaches instead of becoming `-` |
 | slug-unicode-ascii-agreement | on ASCII `x`, `slugify_unicode(x) == slugify(x)` |
 | lossy-roundtrip | `unescape_html_lossy(escape_html(x)) == x` |
 | lossy-agreement | where `unescape_html(x)` is `Some`, lossy returns the same; lossy never grows the input |

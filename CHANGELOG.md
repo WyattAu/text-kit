@@ -2,6 +2,12 @@
 
 All notable changes to text-kit. Format: Keep a Changelog; versioning: semver.
 
+## [0.2.1] - 2026-12-09
+
+### Fixed
+
+- `slugify_unicode`: combining marks in the Combining Diacritical Marks block (U+0300-U+036F) now attach to the preceding kept character instead of folding to `-`. Lowercasing `İ` expands to `i` + U+0307, so `"İstanbul"` is now `"i̇stanbul"` (matching docs-core's heading anchors) instead of `"i-stanbul"`. Leading marks are dropped and a mark never starts a word or produces `-`. Full Mn/Mc/Me coverage would need a Unicode table and is out of scope for this zero-dependency crate (the range check is documented on the function). Laws added: leading-marks-dropped, marks-attach, shape extended to marks.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
