@@ -68,6 +68,8 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - name: install valgrind
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind
       - name: install iai-callgrind-runner (exact)
         run: cargo install --locked --version 0.16.1 iai-callgrind-runner
       - name: iai counters
