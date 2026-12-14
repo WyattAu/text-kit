@@ -1,7 +1,10 @@
 //! Property ladder: the laws REQUIREMENTS.md claims, sampled by proptest
 //! over arbitrary Unicode inputs (the kani harnesses in `src/verify.rs`
 //! verify the same laws exhaustively on bounded symbolic inputs).
+//!
+//! Native-only: proptest is a native dev-dependency (see Cargo.toml).
 
+#![cfg(not(target_family = "wasm"))]
 #![forbid(unsafe_code)]
 // Tests are not hot paths: they assert with panic-backed macros. The
 // lib target keeps every deny.

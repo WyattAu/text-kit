@@ -14,6 +14,11 @@ categories = ["text-processing", "encoding", "no-std"]
 # zero runtime deps: scanner loops over core, String outputs via alloc
 
 [dev-dependencies]
+
+# Native-only dev tools: proptest's runner and iai-callgrind's valgrind
+# harness do not build for wasm targets. Unit/edge tests stay portable;
+# the proptest property file is cfg-gated in tests/props.rs.
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 proptest.workspace = true
 iai-callgrind.workspace = true
 
