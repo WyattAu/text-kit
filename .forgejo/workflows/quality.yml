@@ -1,0 +1,17 @@
+name: quality
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  quality:
+    uses: wyatt_admin/engineering-standards/.forgejo/workflows/rust-kit.yml@kit-fj-v1
+    with:
+      tier: a
+      all-features: true
+      miri: true
+      machete: true
+      coverage-test-threads: 4
+      runs-on: kit-rust
